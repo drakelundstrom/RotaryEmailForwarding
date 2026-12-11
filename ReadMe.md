@@ -64,10 +64,17 @@ Azure deployments default to Gmail SMTP: `smtp.gmail.com`, port `587`, `StartTls
 - `POST /api/contacts-for-countries`: admin contact upload, requires `x-admin-api-key`.
 - `GET /api/contacts-for-districts/{districtName}`: admin district lookup, requires `x-admin-api-key`.
 - `GET /api/generate-submissions-by-month?start=...&end=...`: admin monthly reporting, requires `x-admin-api-key`.
-- `GET /api/submissions/district/{districtName}`: admin district submission report, requires `x-admin-api-key`.
+- `GET /api/submissions/district/{districtName}?since=2026-08-01`: admin district submission report, requires `x-admin-api-key`. Accepts a district number (for example `6600`) or stored name (`District 6600`). Returns a JSON array of complete stored submissions for all submitter types, newest first, using the district's current country/ZIP mapping. Includes submissions received on or after `since`, regardless of email delivery status. Dates without a timezone use UTC; ISO 8601 timestamps are also accepted. Omit `since` to retain the past-year default. Invalid dates return HTTP 400; no matches return `[]`.
+
+```bash
+curl "https://<function-app>.azurewebsites.net/api/submissions/district/6600?since=2026-08-01" \
+  -H "x-admin-api-key: <admin-api-key>"
+```
 - `GET /api/interest-forms-per-district-per-quarter`: admin markdown report for the current quarter plus the prior 2 years by `ReceivedOnUtc`, falling back to Cosmos `_ts` for legacy records, grouped by country and district, requires `x-admin-api-key`.
 - `GET /api/interest-forms-sent-per-district-per-month`: admin markdown report with monthly columns from August 2026 through the current month by successful delivery time (`SentOnUtc`), grouped by country and district; unsent records, records sent before August 2026, testing districts `123` and `321`, and USA submissions with ZIP code `321` are excluded, requires `x-admin-api-key`.
 - `GET /api/health`: anonymous health probe.
+
+For an Excel-friendly business report, add `&format=tsv` to the district submissions URL. The UTF-8 TSV contains a header row and one row per submission, newest first, with received time in UTC, submitter type, name, separate student/parent ages and schools, all contact details, location, and question. Delivery status, attempts, retry dates, errors, and internal metadata are excluded. Missing values are blank. Tabs and line breaks in submitted values become spaces; formula-like values are prefixed with an apostrophe to treat them as text. No matches returns the header row only. JSON remains the default; unsupported formats return HTTP 400. Copy the TSV into Excel, or import it as tab-delimited UTF-8 and select Text for phone/postal-code columns to preserve leading zeros.
 
 ## Delivery and Retry
 

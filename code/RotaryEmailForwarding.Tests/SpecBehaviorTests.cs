@@ -721,6 +721,39 @@ public sealed class SpecBehaviorTests
         Assert.Equal(usaSubmission.Id, submission.Id);
     }
 
+    [Theory]
+    [InlineData("6600")]
+    [InlineData("District 6600")]
+    public async Task Reporting_DistrictNumberReturnsCompleteSubmissionsSinceInclusiveDate(string district)
+    {
+        var repository = new InMemoryApplicationRepository();
+        await repository.UpsertDistrictContactsAsync(
+            [new ContactsForDistrict
+            {
+                Country = "usa", District = "District 6600",
+                EmailAddresses = ["rep@example.com"], ZipCodes = ["44102"]
+            }], CancellationToken.None);
+        var student = SubmissionNormalizer.Normalize(new InterestFormSubmissionRequest
+        {
+            SubmissionType = "Student", Name = "Student Example",
+            StudentEmail = "student@example.com", ParentPhone = "555-0101",
+            CountryOfResidence = "USA", Zipcode = "44102",
+            SubmissionQuestion = "How do I apply?"
+        }, Now);
+        var parent = student with { Id = "parent", SubmissionType = "Parent", ReceivedOnUtc = Now.AddDays(1) };
+        await repository.InsertSubmissionAsync(student, CancellationToken.None);
+        await repository.InsertSubmissionAsync(parent, CancellationToken.None);
+        await repository.InsertSubmissionAsync(student with { Id = "older", ReceivedOnUtc = Now.AddTicks(-1) }, CancellationToken.None);
+        await repository.InsertSubmissionAsync(student with { Id = "elsewhere", Zipcode = "99999" }, CancellationToken.None);
+
+        var results = await new ReportingService(repository).GetSubmissionsByDistrictAsync(
+            district, Now.ToOffset(TimeSpan.FromHours(-4)), CancellationToken.None);
+
+        Assert.Equal([parent, student], results);
+        Assert.Empty(await new ReportingService(repository).GetSubmissionsByDistrictAsync(
+            district, Now.AddDays(2), CancellationToken.None));
+    }
+
     [Fact]
     public async Task Reporting_InterestFormsByDistrictQuarterReturnsMarkdownTable()
     {

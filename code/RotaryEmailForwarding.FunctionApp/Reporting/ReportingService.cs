@@ -81,12 +81,24 @@ public sealed class ReportingService(IApplicationRepository repository)
         return buckets;
     }
 
-    public Task<IReadOnlyList<NormalizedInterestFormSubmission>> GetSubmissionsByDistrictAsync(
+    public async Task<IReadOnlyList<NormalizedInterestFormSubmission>> GetSubmissionsByDistrictAsync(
         string districtName,
         DateTimeOffset sinceUtc,
         CancellationToken cancellationToken)
     {
-        return repository.GetSubmissionsByDistrictAsync(districtName, sinceUtc, cancellationToken);
+        var contacts = await repository.GetEffectiveDistrictContactsAsync(DateTimeOffset.UtcNow, cancellationToken);
+        var district = contacts.FirstOrDefault(contact => string.Equals(
+            DistrictNumber(contact.District), DistrictNumber(districtName), StringComparison.OrdinalIgnoreCase));
+        return await repository.GetSubmissionsByDistrictAsync(
+            district?.District ?? districtName.Trim(), sinceUtc.ToUniversalTime(), cancellationToken);
+    }
+
+    private static string DistrictNumber(string district)
+    {
+        var value = district.Trim();
+        return value.StartsWith("District ", StringComparison.OrdinalIgnoreCase)
+            ? value["District ".Length..].Trim()
+            : value;
     }
 
     public async Task<string> GenerateInterestFormsByDistrictQuarterMarkdownAsync(
