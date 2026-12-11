@@ -132,16 +132,17 @@ public sealed class ReportingFunctions(
         return response;
     }
 
-    private static IReadOnlyDictionary<string, string> ParseQuery(string query)
+    internal static IReadOnlyDictionary<string, string> ParseQuery(string query)
     {
         return query
             .TrimStart('?')
             .Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(part => part.Split('=', 2))
             .Where(parts => parts.Length == 2)
+            .GroupBy(parts => Uri.UnescapeDataString(parts[0]), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
-                parts => Uri.UnescapeDataString(parts[0]),
-                parts => Uri.UnescapeDataString(parts[1]),
+                group => group.Key,
+                group => Uri.UnescapeDataString(group.Last()[1]),
                 StringComparer.OrdinalIgnoreCase);
     }
 
