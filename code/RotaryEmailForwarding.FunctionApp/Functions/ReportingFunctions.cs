@@ -1,4 +1,5 @@
 using System.Net;
+using System.Globalization;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
 using Microsoft.Extensions.Logging;
@@ -49,8 +50,32 @@ public sealed class ReportingFunctions(
         }
 
         var since = DateTimeOffset.UtcNow.AddYears(-1);
+        var query = ParseQuery(request.Url.Query);
+        if (query.TryGetValue("since", out var sinceValue)
+            && !DateTimeOffset.TryParse(sinceValue, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out since))
+        {
+            return await ErrorAsync(request, HttpStatusCode.BadRequest,
+                "Invalid since query parameter. Use YYYY-MM-DD or an ISO 8601 timestamp.");
+        }
+
+        var format = query.GetValueOrDefault("format", "json");
+        if (!string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(format, "tsv", StringComparison.OrdinalIgnoreCase))
+        {
+            return await ErrorAsync(request, HttpStatusCode.BadRequest, "Invalid format. Use json or tsv.");
+        }
+
         var submissions = await reportingService.GetSubmissionsByDistrictAsync(districtName, since, cancellationToken);
         var response = request.CreateResponse(HttpStatusCode.OK);
+        if (string.Equals(format, "tsv", StringComparison.OrdinalIgnoreCase))
+        {
+            response.Headers.Add("Content-Type", "text/tab-separated-values; charset=utf-8");
+            response.Headers.Add("Content-Disposition", "attachment; filename=\"district-submissions.tsv\"");
+            await response.WriteStringAsync(DistrictSubmissionExport.ToTsv(submissions), cancellationToken);
+            return response;
+        }
+
         await response.WriteAsJsonAsync(submissions, cancellationToken);
         return response;
     }
@@ -107,16 +132,17 @@ public sealed class ReportingFunctions(
         return response;
     }
 
-    private static IReadOnlyDictionary<string, string> ParseQuery(string query)
+    internal static IReadOnlyDictionary<string, string> ParseQuery(string query)
     {
         return query
             .TrimStart('?')
             .Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(part => part.Split('=', 2))
             .Where(parts => parts.Length == 2)
+            .GroupBy(parts => Uri.UnescapeDataString(parts[0]), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
-                parts => Uri.UnescapeDataString(parts[0]),
-                parts => Uri.UnescapeDataString(parts[1]),
+                group => group.Key,
+                group => Uri.UnescapeDataString(group.Last()[1]),
                 StringComparer.OrdinalIgnoreCase);
     }
 

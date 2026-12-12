@@ -159,6 +159,9 @@ resource applicationAlertActionGroup 'Microsoft.Insights/actionGroups@2023-01-01
   }
 }
 
+// Keep the same interval and lookback so slower checks do not leave coverage gaps.
+var alertEvaluationInterval = environmentName == 'prod' ? 'PT30M' : 'PT2H'
+
 resource applicationExceptionAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   name: '${applicationInsightsName}-exceptions-alert'
   location: location
@@ -166,18 +169,18 @@ resource applicationExceptionAlert 'Microsoft.Insights/scheduledQueryRules@2023-
   tags: tags
   properties: {
     displayName: '${applicationInsightsName} application errors'
-    description: 'Email the website operators when Application Insights records exceptions, non-delivery error traces, or failed dependencies.'
+    description: 'Email the website operators when Application Insights records exceptions, non-delivery error traces, failed dependencies, or unsuccessful HTTP requests.'
     severity: 1
     enabled: true
     scopes: [
       applicationInsights.id
     ]
-    evaluationFrequency: 'PT5M'
-    windowSize: 'PT5M'
+    evaluationFrequency: alertEvaluationInterval
+    windowSize: alertEvaluationInterval
     criteria: {
       allOf: [
         {
-          query: 'union exceptions, (traces | where severityLevel >= 3 | where message !startswith "[EmailDeliveryFinalFailure]"), (dependencies | where success == false)'
+          query: 'union exceptions, (traces | where severityLevel >= 3 | where message !startswith "[EmailDeliveryFinalFailure]"), (dependencies | where success == false), (requests | where success == false or toint(resultCode) >= 400)'
           operator: 'GreaterThan'
           threshold: 0
           timeAggregation: 'Count'
@@ -212,8 +215,8 @@ resource finalEmailDeliveryFailureAlert 'Microsoft.Insights/scheduledQueryRules@
     scopes: [
       applicationInsights.id
     ]
-    evaluationFrequency: 'PT5M'
-    windowSize: 'PT5M'
+    evaluationFrequency: alertEvaluationInterval
+    windowSize: alertEvaluationInterval
     criteria: {
       allOf: [
         {
@@ -248,6 +251,8 @@ resource finalEmailDeliveryFailureAlert 'Microsoft.Insights/scheduledQueryRules@
   }
 }
 
+// Incremental deployments do not delete omitted resources. Retain this disabled
+// definition to stop billing for the old rule in existing environments as well.
 resource applicationFailedRequestAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   name: '${applicationInsightsName}-failed-requests-alert'
   location: location
@@ -255,14 +260,14 @@ resource applicationFailedRequestAlert 'Microsoft.Insights/scheduledQueryRules@2
   tags: tags
   properties: {
     displayName: '${applicationInsightsName} failed requests'
-    description: 'Notify the website operators when Application Insights records one or more unsuccessful HTTP requests.'
+    description: 'Retired: unsuccessful HTTP requests are covered by the application errors alert.'
     severity: 1
-    enabled: true
+    enabled: false
     scopes: [
       applicationInsights.id
     ]
-    evaluationFrequency: 'PT5M'
-    windowSize: 'PT5M'
+    evaluationFrequency: alertEvaluationInterval
+    windowSize: alertEvaluationInterval
     criteria: {
       allOf: [
         {
